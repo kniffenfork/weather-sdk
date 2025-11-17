@@ -1,0 +1,9 @@
+openweather-api:
+  apiKey: ${OPENWEATHER_API_KEY}
+
+quarkus:
+  rest-client:
+    geocoding-api:
+      url: http://api.openweathermap.org/geo/1.0/direct
+    openweather-api:
+      url: https://api.openweathermap.org/data/3.0/onecall

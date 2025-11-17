@@ -1,0 +1,9 @@
+openweather-api:
+  apiKey: "API_KEY"
+
+quarkus:
+  rest-client:
+    geocoding-api:
+      url: http://localhost:${quarkus.wiremock.devservices.port}/geo/1.0/direct
+    openweather-api:
+      url: http://localhost:${quarkus.wiremock.devservices.port}/data/3.0/onecall

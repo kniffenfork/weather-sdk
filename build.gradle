@@ -9,7 +9,11 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.quarkiverse.wiremock:quarkus-wiremock:1.5.1'
+    implementation 'io.quarkus:quarkus-config-yaml'
+    implementation 'org.apache.camel.quarkus:camel-quarkus-mapstruct'
+    implementation enforcedPlatform("${quarkusPlatformGroupId}:quarkus-camel-bom:${quarkusPlatformVersion}")
+    annotationProcessor "org.mapstruct:mapstruct-processor:$mapStructVersion"
+    implementation "io.quarkiverse.wiremock:quarkus-wiremock:$wiremockVersion"
     implementation enforcedPlatform("${quarkusPlatformGroupId}:${quarkusPlatformArtifactId}:${quarkusPlatformVersion}")
     implementation 'io.quarkus:quarkus-micrometer-registry-prometheus'
     implementation 'io.quarkus:quarkus-scheduler'
@@ -19,8 +23,13 @@ dependencies {
     implementation 'io.quarkus:quarkus-rest-jackson'
     implementation 'io.quarkus:quarkus-rest-client-jackson'
     implementation 'io.quarkus:quarkus-arc'
+    implementation 'io.quarkus:quarkus-hibernate-validator'
     testImplementation 'io.quarkus:quarkus-junit5'
+    testImplementation 'io.quarkus:quarkus-junit5-mockito'
+    testImplementation "io.quarkiverse.wiremock:quarkus-wiremock-test:$wiremockVersion"
     testImplementation 'io.rest-assured:rest-assured'
+    testImplementation 'io.quarkus:quarkus-jacoco'
+    testAnnotationProcessor "org.mapstruct:mapstruct-processor:$mapStructVersion"
 }
 
 group = 'com.example'
@@ -42,4 +51,8 @@ compileJava {
 
 compileTestJava {
     options.encoding = 'UTF-8'
+}
+
+quarkusDev {
+    jvmArgs = ["--add-opens=java.base/java.lang=ALL-UNNAMED"]
 }
