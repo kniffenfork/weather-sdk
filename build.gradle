@@ -25,6 +25,7 @@ dependencies {
     implementation 'io.quarkus:quarkus-arc'
     implementation 'io.quarkus:quarkus-hibernate-validator'
     implementation 'com.google.guava:guava:33.5.0-jre'
+    implementation 'io.quarkus:quarkus-smallrye-openapi'
     testImplementation 'io.quarkus:quarkus-junit5'
     testImplementation 'io.quarkus:quarkus-junit5-mockito'
     testImplementation "io.quarkiverse.wiremock:quarkus-wiremock-test:$wiremockVersion"

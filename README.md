@@ -1,71 +1,256 @@
-# weather-sdk
+# Weather SDK (Quarkus)
 
-This project uses Quarkus, the Supersonic Subatomic Java Framework.
+Небольшой сервис на Quarkus, который предоставляет REST‑эндпоинт для получения текущей погоды по названию города. Данные берутся из OpenWeather API, результаты кэшируются в памяти и могут периодически обновляться фоновым заданием.
 
-If you want to learn more about Quarkus, please visit its website: <https://quarkus.io/>.
+Основной эндпоинт: `GET /weather?city={имя_города}`
 
-## Running the application in dev mode
+- Формат ответа — JSON
+- Автогенерируемая Swagger UI: `/swagger-ui` (включена по умолчанию в dev/prod через флаг `SWAGGER_UI_ENABLED`)
 
-You can run your application in dev mode that enables live coding using:
 
-```shell script
+## Содержание
+
+- [Что внутри](#что-внутри)
+- [Быстрый старт](#быстрый-старт)
+- [Конфигурация](#конфигурация)
+- [API](#api)
+- [Примеры](#примеры)
+- [Кэш и фоновое обновление](#кэш-и-фоновое-обновление)
+- [Сборка и запуск](#сборка-и-запуск)
+- [Тестирование](#тестирование)
+- [Траблшутинг](#траблшутинг)
+
+
+## Что внутри
+
+Ключевые классы:
+
+- `com.example.controller.WeatherController` — REST‑контроллер `GET /weather`.
+- `com.example.service.WeatherService` — доменная логика работы с погодой (через клиентов внешних API).
+- `com.example.client.GeocodingApiClient` — клиент геокодинга (получение координат по названию города).
+- `com.example.client.OpenWeatherApiClient` — клиент OpenWeather One Call API (погода по координатам).
+- `com.example.cache.CacheConfig` — конфигурация Guava `LoadingCache<String, WeatherResponse>` для кэширования.
+- `com.example.job.CachePollingJob` — периодическое обновление кэша (опционально).
+
+Схема конфигурации — `src/main/resources/application.yaml`.
+
+
+## Быстрый старт
+
+1) Установите переменную окружения с ключом OpenWeather:
+
+```bash
+export OPENWEATHER_API_KEY=ваш_ключ
+```
+
+2) Запустите в dev‑режиме (горячая перезагрузка):
+
+```bash
 ./gradlew quarkusDev
 ```
 
-> **_NOTE:_**  Quarkus now ships with a Dev UI, which is available in dev mode only at <http://localhost:8080/q/dev/>.
+3) Откройте:
 
-## Packaging and running the application
+- API: `http://localhost:8080/weather?city=Berlin`
+- Swagger UI: `http://localhost:8080/swagger-ui`
+- Dev UI (только в dev): `http://localhost:8080/q/dev/`
 
-The application can be packaged using:
 
-```shell script
+## Конфигурация
+
+Конфиг по умолчанию: `src/main/resources/application.yaml`
+
+```yaml
+openweather-api:
+  apiKey: ${OPENWEATHER_API_KEY}
+
+quarkus:
+  rest-client:
+    geocoding-api:
+      url: http://api.openweathermap.org/geo/1.0/direct
+      logging:
+        scope: request-response
+        body-limit: 100
+    openweather-api:
+      url: https://api.openweathermap.org/data/3.0/onecall
+      logging:
+        scope: request-response
+        body-limit: 100
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui
+
+cache:
+  ttl: 10m
+  max-size: 10
+  polling:
+    enabled: ${POLLING_ENABLED:true}
+    period: 20s
+```
+
+Переменные окружения:
+
+- `OPENWEATHER_API_KEY` — обязательный API‑ключ OpenWeather.
+- `SWAGGER_UI_ENABLED` — включает/выключает Swagger UI (по умолчанию `true`).
+- `POLLING_ENABLED` — включает/выключает фоновое обновление кэша (по умолчанию `true`).
+
+Параметры кэша:
+
+- `cache.ttl` — время жизни записей в кэше (например, `10m`).
+- `cache.max-size` — максимальное количество записей.
+- `cache.polling.enabled` — включить периодическое обновление.
+- `cache.polling.period` — период фоновой синхронизации (например, `20s`).
+
+
+## API
+
+GET `/weather`
+
+Параметры query:
+
+- `city` — обязательный, название города (строка, не пустая).
+
+Коды ответов:
+
+- `200 OK` — успешный ответ с погодой.
+- `400 Bad Request` — невалидные параметры.
+- `404 Not Found` — координаты города не найдены.
+- `502 Bad Gateway` — ошибка при обращении к внешним API.
+
+Контракты ответов:
+
+- Успех — `WeatherResponse`:
+  - `weather` (`WeatherData`): общее описание (список условий/иконок может быть агрегирован в поле `description`).
+  - `temperature` (`TemperatureData`): текущая температура, ощущается как, минимальная/максимальная (если доступны).
+  - `visibility` (`Integer`): видимость в метрах.
+  - `wind` (`WindData`): скорость/направление ветра.
+  - `datetime` (`UnixTimestamp`): время наблюдения (Unix epoch сек.).
+  - `sys` (`SysData`): восход/закат.
+  - `timezone` (`Integer`): смещение таймзоны в секундах.
+  - `name` (`String`): нормализованное название населенного пункта.
+
+- Ошибка — `ErrorResponse`:
+  - `message` — человекочитаемое описание.
+
+
+## Примеры
+
+Запрос:
+
+```bash
+curl "http://localhost:8080/weather?city=mosc"
+```
+
+Успешный ответ (примерная структура):
+
+```json
+{
+  "weather": {
+    "main": "Clear",
+    "description": "clear sky"
+  },
+  "temperature": {
+    "temp": 274.62,
+    "feels_like": 272.34
+  },
+  "visibility": 10000,
+  "wind": {
+    "speed": 3.5
+  },
+  "datetime": 1731901200,
+  "sys": {
+    "sunrise": 1763450632,
+    "sunset": 1763482069
+  },
+  "timezone": 3600,
+  "name": "Moscow"
+}
+```
+
+Ошибка 404:
+
+```json
+{
+  "message": "Coordinates for city 'FooBarBaz' not found"
+}
+```
+
+
+## Кэш и фоновое обновление
+
+Сервис использует `Guava LoadingCache<String, WeatherResponse>`:
+
+- При первом запросе по городу данные извлекаются из OpenWeather и записываются в кэш.
+- Повторные запросы в пределах `cache.ttl` отдают результат из кэша.
+- Если включён `cache.polling.enabled`, то `CachePollingJob` периодически обновляет записи, чтобы кэш оставался «тёплым» и свежим без задержек для клиента.
+
+
+## Сборка и запуск
+
+Dev‑режим:
+
+```bash
+./gradlew quarkusDev
+```
+
+Обычная сборка (JAR):
+
+```bash
 ./gradlew build
+java -jar build/quarkus-app/quarkus-run.jar
 ```
 
-It produces the `quarkus-run.jar` file in the `build/quarkus-app/` directory.
-Be aware that it’s not an _über-jar_ as the dependencies are copied into the `build/quarkus-app/lib/` directory.
+Uber‑JAR:
 
-The application is now runnable using `java -jar build/quarkus-app/quarkus-run.jar`.
-
-If you want to build an _über-jar_, execute the following command:
-
-```shell script
+```bash
 ./gradlew build -Dquarkus.package.jar.type=uber-jar
+java -jar build/*-runner.jar
 ```
 
-The application, packaged as an _über-jar_, is now runnable using `java -jar build/*-runner.jar`.
+Native (GraalVM):
 
-## Creating a native executable
-
-You can create a native executable using:
-
-```shell script
+```bash
 ./gradlew build -Dquarkus.native.enabled=true
-```
-
-Or, if you don't have GraalVM installed, you can run the native executable build in a container using:
-
-```shell script
+# или в контейнере, если GraalVM не установлен локально
 ./gradlew build -Dquarkus.native.enabled=true -Dquarkus.native.container-build=true
 ```
 
-You can then execute your native executable with: `./build/weather-sdk-1.0.0-runner`
+Docker (пример для JVM):
 
-If you want to learn more about building native executables, please consult <https://quarkus.io/guides/gradle-tooling>.
+```bash
+# соберёт образ c именем weather-sdk:latest
+./gradlew quarkusBuild
+docker build -f src/main/docker/Dockerfile.jvm -t weather-sdk:latest .
 
-## Related Guides
+# запуск
+docker run --rm -p 8080:8080 \
+  -e OPENWEATHER_API_KEY=$OPENWEATHER_API_KEY \
+  -e SWAGGER_UI_ENABLED=true \
+  -e POLLING_ENABLED=true \
+  weather-sdk:latest
+```
 
-- Micrometer Registry Prometheus ([guide](https://quarkus.io/guides/micrometer)): Enable Prometheus support for Micrometer
-- Scheduler ([guide](https://quarkus.io/guides/scheduler)): Schedule jobs and tasks
-- Redis Client ([guide](https://quarkus.io/guides/redis)): Connect to Redis in either imperative or reactive style
-- Micrometer metrics ([guide](https://quarkus.io/guides/micrometer)): Instrument the runtime and your application with dimensional metrics using Micrometer.
-- REST ([guide](https://quarkus.io/guides/rest)): A Jakarta REST implementation utilizing build time processing and Vert.x. This extension is not compatible with the quarkus-resteasy extension, or any of the extensions that depend on it.
-- REST Jackson ([guide](https://quarkus.io/guides/rest#json-serialisation)): Jackson serialization support for Quarkus REST. This extension is not compatible with the quarkus-resteasy extension, or any of the extensions that depend on it
 
-## Provided Code
+## Тестирование
 
-### REST
+Тесты лежат в `src/test/java`.
 
-Easily start your REST Web Services
+Запуск:
 
-[Related guide section...](https://quarkus.io/guides/getting-started-reactive#reactive-jax-rs-resources)
+```bash
+./gradlew test
+```
+
+
+## Траблшутинг
+
+- Ошибка 401/403 от OpenWeather — проверьте `OPENWEATHER_API_KEY`.
+- Ошибка 404 — проверьте корректность параметра `city` и наличие координат для этого города в OpenWeather Geocoding API.
+- Долгая первая загрузка — ожидаемо при холодном кэше; можно включить `cache.polling.enabled` для проактивного прогрева.
+- Не открывается Swagger UI — убедитесь, что `SWAGGER_UI_ENABLED=true` и путь `/swagger-ui` не перекрывается прокси/ингрессом.
+
+Полезные ссылки:
+
+- Quarkus: https://quarkus.io/
+- OpenWeather Geocoding API: https://openweathermap.org/api/geocoding-api
+- OpenWeather One Call API 3.0: https://openweathermap.org/api/one-call-3

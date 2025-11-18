@@ -13,6 +13,9 @@ quarkus:
       logging:
         scope: request-response
         body-limit: 100
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui
 
 cache:
   ttl: 10m
